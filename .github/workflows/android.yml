@@ -11,33 +11,51 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Java
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
       - name: Extract source ZIP
         run: |
-          if [ -f MODSALL-Android-Source.zip ]; then
-            unzip -o MODSALL-Android-Source.zip -d extracted
-            cp -a extracted/. .
-          fi
+          unzip -o MODSALL-Android-Source.zip -d extracted
+          cp -a extracted/. .
 
-      - name: Build MODSALL APK
+      - name: Fix Compose Compiler
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          root = Path("build.gradle.kts")
+          app = Path("app/build.gradle.kts")
+
+          s = root.read_text()
+          line = '    id("org.jetbrains.kotlin.android") version "2.0.21" apply false'
+          if 'org.jetbrains.kotlin.plugin.compose' not in s:
+              if line not in s:
+                  raise SystemExit("Kotlin plugin tidak ditemukan di build.gradle.kts")
+              s = s.replace(line, line + '\n    id("org.jetbrains.kotlin.plugin.compose") version "2.0.21" apply false')
+          root.write_text(s)
+
+          s = app.read_text()
+          line = '    id("org.jetbrains.kotlin.android")'
+          if 'org.jetbrains.kotlin.plugin.compose' not in s:
+              if line not in s:
+                  raise SystemExit("Kotlin plugin tidak ditemukan di app/build.gradle.kts")
+              s = s.replace(line, line + '\n    id("org.jetbrains.kotlin.plugin.compose")')
+          app.write_text(s)
+          PY
+
+      - name: Build APK
         run: gradle assembleDebug --stacktrace
 
-      - name: Upload MODSALL APK
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
           name: MODSALL-APK
           path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
